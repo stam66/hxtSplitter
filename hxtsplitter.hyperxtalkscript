@@ -1,0 +1,772 @@
+script "hxtSplitter"
+/*
+hxtSplitter: a draggable divider between two controls on a card.
+
+Use it as a behaviour, never as a library (do not 'start using' it):
+
+   set the behavior of graphic "Bar" to the long id of stack "hxtSplitter"
+   set the splitFirst of graphic "Bar" to the long id of group "Sidebar"
+   set the splitSecond of graphic "Bar" to the long id of field "Content"
+
+The control it is given to is the bar. A tall bar splits left and right,
+a wide one splits top and bottom. Dragging the bar resizes the control on
+either side of it. The outer edges of the two controls stay where they are.
+
+Properties of the bar (all are set and read like built-in properties):
+
+   splitFirst         the control to the left of (or above) the bar
+   splitSecond        the control to the right of (or below) the bar
+   splitOrientation   "vertical" (a vertical bar, the default for a tall
+                      control) or "horizontal"
+   splitPosition      the size of the first control in pixels. Setting a
+                      value between 0 and 1 sets it as a fraction instead
+   splitFraction      the same, as a fraction of the room there is (read only)
+   splitMinFirst      the smallest size of the first control (default 40)
+   splitMinSecond     the smallest size of the second control (default 40)
+   splitGap           the space between the bar and each control (default 0)
+   splitRect          the rectangle the two controls and the bar fill. Set it
+                      in a resizeStack handler to lay all three out again
+   splitKeep          what stays the same when the splitRect changes: "first"
+                      (the default), "second" or "fraction"
+   splitCollapsible   "first", "second" or "none" (the default): the side a
+                      double-click on the bar hides and shows again
+   splitCollapsed     true while that side is hidden
+   splitCursor        the cursor shown over the bar (empty for the bar's own
+                      resize cursor)
+   splitVisible       shows or hides the bar and both controls
+
+Either control can be another bar that has this behaviour, which gives
+three or more panes: the inner bar and its two controls are then laid out
+as one.
+
+Messages sent to the bar:
+
+   splitterResized pPosition   after the bar or its controls have been
+                               laid out again, whatever the cause
+   splitterMoved pPosition     when the user lets go after a drag, or has
+                               double-clicked to hide or show a side
+
+The properties are handled by getProp and setProp, so they do nothing
+while messages are locked.
+*/
+
+constant kDefaultMinimum = 40
+constant kPullOutDistance = 4
+# The resize cursors, as PNG images in base64. The engine has none of its
+# own on every platform, so the bar brings these with it.
+constant kCursorSize = 24
+constant kCursorLeftRight = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZUlEQVR42mNgGAXUAP9xAKpagGwPjD04LcAWBIQsIDrY8BlAyAI0efyGk2sBTkvQDafEAgxLsBmOLWViswBdHqsl2CRxYVyG4VNPHwtoGkQ0j2S6JFO6ZDS6FBXDozQdkApnZAMABzCpc8RspeIAAAAASUVORK5CYII="
+constant kCursorUpDown = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAaklEQVR42tWWwQoAIAhD/f+fXlcJKss5addgr1xpZkFhkjHlTOFZJeZUyMqcAjmZpyERcw95PsF0c7BYAiXs1I4lABy0K1GoXDfBPgUOknoBrSVKh/z/O5C2ClmzK2vX5QNHMjIlQz/7bRkHMKlz6sWSCQAAAABJRU5ErkJggg=="
+
+local sDragging
+local sDragOffset
+local sDragMoved
+local sCursorLocked
+
+################################################################################
+# Properties
+################################################################################
+
+getProp splitIsSplitter
+   return true
+end splitIsSplitter
+
+getProp splitOrientation
+   local tValue
+   put __stored("orientation") into tValue
+   if tValue is not empty then
+      return tValue
+   end if
+   if the height of me >= the width of me then
+      return "vertical"
+   end if
+   return "horizontal"
+end splitOrientation
+
+setProp splitOrientation pValue
+   if pValue is not among the items of "vertical,horizontal" then
+      __fail "the splitOrientation is vertical or horizontal"
+   end if
+   __store "orientation", pValue
+end splitOrientation
+
+getProp splitFirst
+   return __pane("first")
+end splitFirst
+
+setProp splitFirst pControl
+   __setPane "first", pControl
+end splitFirst
+
+getProp splitSecond
+   return __pane("second")
+end splitSecond
+
+setProp splitSecond pControl
+   __setPane "second", pControl
+end splitSecond
+
+getProp splitMinFirst
+   return __stored("minFirst", kDefaultMinimum)
+end splitMinFirst
+
+setProp splitMinFirst pValue
+   __storeSize "minFirst", pValue, "splitMinFirst"
+   __refresh
+end splitMinFirst
+
+getProp splitMinSecond
+   return __stored("minSecond", kDefaultMinimum)
+end splitMinSecond
+
+setProp splitMinSecond pValue
+   __storeSize "minSecond", pValue, "splitMinSecond"
+   __refresh
+end splitMinSecond
+
+getProp splitGap
+   return __stored("gap", 0)
+end splitGap
+
+setProp splitGap pValue
+   local tGeometry, tHave
+   # Measured before the gap changes, so that the outer edges stay put.
+   put __geometry(tGeometry) into tHave
+   __storeSize "gap", pValue, "splitGap"
+   if tHave then
+      __layout tGeometry["lo"], tGeometry["hi"], tGeometry["position"]
+   end if
+end splitGap
+
+getProp splitKeep
+   return __stored("keep", "first")
+end splitKeep
+
+setProp splitKeep pValue
+   if pValue is not among the items of "first,second,fraction" then
+      __fail "the splitKeep is first, second or fraction"
+   end if
+   __store "keep", pValue
+end splitKeep
+
+getProp splitCursor
+   return __stored("cursor")
+end splitCursor
+
+setProp splitCursor pValue
+   __store "cursor", pValue
+end splitCursor
+
+getProp splitPosition
+   local tGeometry
+   if not __geometry(tGeometry) then
+      return empty
+   end if
+   switch tGeometry["collapsed"]
+      case "first"
+         return 0
+      case "second"
+         return tGeometry["hi"] - tGeometry["lo"] - tGeometry["thickness"] - tGeometry["gap"]
+   end switch
+   return tGeometry["position"]
+end splitPosition
+
+setProp splitPosition pValue
+   local tGeometry, tFraction
+   if pValue is not a number or pValue < 0 then
+      __fail "the splitPosition is a number of pixels, or a fraction between 0 and 1"
+   end if
+   if not __geometry(tGeometry) then
+      exit splitPosition
+   end if
+   if pValue > 0 and pValue < 1 then
+      put pValue into tFraction
+      put pValue * tGeometry["available"] into pValue
+   end if
+   lock screen
+   if tGeometry["collapsed"] is not empty then
+      __showCollapsedSide tGeometry["collapsed"]
+   end if
+   __layout tGeometry["lo"], tGeometry["hi"], pValue
+   unlock screen
+   if tFraction is empty then
+      __rememberFraction
+   else
+      # Kept exactly, so that it does not drift as the window is resized.
+      __store "fraction", tFraction
+   end if
+end splitPosition
+
+getProp splitFraction
+   local tGeometry
+   if not __geometry(tGeometry) or tGeometry["available"] <= 0 then
+      return empty
+   end if
+   return tGeometry["position"] / tGeometry["available"]
+end splitFraction
+
+getProp splitRect
+   local tFirst, tSecond, tRect
+   put the rect of me into tRect
+   put __pane("first") into tFirst
+   put __pane("second") into tSecond
+   if tFirst is empty or tSecond is empty then
+      return tRect
+   end if
+   put __union(tRect, __paneRect(tFirst)) into tRect
+   put __union(tRect, __paneRect(tSecond)) into tRect
+   return tRect
+end splitRect
+
+setProp splitRect pRect
+   local tGeometry, tAxis, tAvailable, tPosition, tFraction, tEdge
+   if the number of items in pRect is not 4 then
+      __fail "the splitRect is left,top,right,bottom"
+   end if
+   repeat for each item tEdge in pRect
+      if tEdge is not a number then
+         __fail "the splitRect is left,top,right,bottom"
+      end if
+   end repeat
+   if not __geometry(tGeometry) then
+      set the rect of me to pRect
+      exit splitRect
+   end if
+
+   put __axis() into tAxis
+   put item (tAxis + 2) of pRect - item tAxis of pRect \
+         - tGeometry["thickness"] - 2 * tGeometry["gap"] into tAvailable
+   put tGeometry["position"] into tPosition
+   switch the splitKeep of me
+      case "first"
+         # The fraction is no longer what it was.
+         __store "fraction", empty
+         break
+      case "second"
+         put tAvailable - (tGeometry["available"] - tGeometry["position"]) into tPosition
+         __store "fraction", empty
+         break
+      case "fraction"
+         put __stored("fraction") into tFraction
+         if tFraction is empty and tGeometry["available"] > 0 then
+            put tGeometry["position"] / tGeometry["available"] into tFraction
+            __store "fraction", tFraction
+         end if
+         if tFraction is not empty then
+            put tFraction * tAvailable into tPosition
+         end if
+         break
+   end switch
+   __layout item tAxis of pRect, item (tAxis + 2) of pRect, tPosition, \
+         item (3 - tAxis) of pRect, item (5 - tAxis) of pRect
+end splitRect
+
+getProp splitCollapsible
+   return __stored("collapsible", "none")
+end splitCollapsible
+
+setProp splitCollapsible pValue
+   if pValue is empty then
+      put "none" into pValue
+   end if
+   if pValue is not among the items of "none,first,second" then
+      __fail "the splitCollapsible is first, second or none"
+   end if
+   if __stored("collapsed") is not empty and __stored("collapsed") is not pValue then
+      set the splitCollapsed of me to false
+   end if
+   __store "collapsible", pValue
+end splitCollapsible
+
+getProp splitCollapsed
+   return __stored("collapsed") is not empty
+end splitCollapsed
+
+setProp splitCollapsed pValue
+   local tSide, tGeometry
+   if pValue is not a boolean then
+      __fail "the splitCollapsed is true or false"
+   end if
+   if pValue is (__stored("collapsed") is not empty) then
+      exit splitCollapsed
+   end if
+   put the splitCollapsible of me into tSide
+   if pValue and tSide is "none" then
+      __fail "set the splitCollapsible to first or second before collapsing"
+   end if
+   if not __geometry(tGeometry) then
+      exit splitCollapsed
+   end if
+
+   lock screen
+   if pValue then
+      __store "collapsed", tSide
+      if the visible of me then
+         __setPaneVisible __pane(tSide), false
+      end if
+   else
+      __showCollapsedSide tGeometry["collapsed"]
+   end if
+   __layout tGeometry["lo"], tGeometry["hi"], tGeometry["position"]
+   unlock screen
+end splitCollapsed
+
+getProp splitVisible
+   return the visible of me
+end splitVisible
+
+setProp splitVisible pValue
+   local tCollapsed
+   if pValue is not a boolean then
+      __fail "the splitVisible is true or false"
+   end if
+   put __stored("collapsed") into tCollapsed
+   lock screen
+   set the visible of me to pValue
+   if __pane("first") is not empty then
+      __setPaneVisible __pane("first"), pValue and tCollapsed is not "first"
+   end if
+   if __pane("second") is not empty then
+      __setPaneVisible __pane("second"), pValue and tCollapsed is not "second"
+   end if
+   unlock screen
+end splitVisible
+
+################################################################################
+# Mouse
+################################################################################
+
+on mouseEnter
+   if __isLibrary() then
+      pass mouseEnter
+   end if
+   local tCursor
+   if sCursorLocked is not true then
+      put the splitCursor of me into tCursor
+      if tCursor is empty then
+         put __cursorImage(__axis()) into tCursor
+      end if
+      if tCursor is empty then
+         put "hand" into tCursor
+      end if
+      lock cursor
+      set the cursor to tCursor
+      put true into sCursorLocked
+   end if
+   pass mouseEnter
+end mouseEnter
+
+on mouseLeave
+   if __isLibrary() then
+      pass mouseLeave
+   end if
+   # While the bar is being dragged the cursor stays as it is.
+   if sDragging is not true then
+      __unlockCursor
+   end if
+   pass mouseLeave
+end mouseLeave
+
+on mouseDown pButton
+   local tGeometry
+   if __isLibrary() or pButton is not 1 then
+      pass mouseDown
+   end if
+   if not __geometry(tGeometry) then
+      pass mouseDown
+   end if
+   put true into sDragging
+   put false into sDragMoved
+   put item __axis() of __mouseLoc() - item __axis() of the rect of me into sDragOffset
+end mouseDown
+
+on mouseMove pX, pY
+   local tGeometry, tAxis, tBarStart, tPosition
+   if __isLibrary() or sDragging is not true then
+      pass mouseMove
+   end if
+   if not __geometry(tGeometry) then
+      exit mouseMove
+   end if
+
+   put __axis() into tAxis
+   if tAxis is 1 then
+      put pX - sDragOffset into tBarStart
+   else
+      put pY - sDragOffset into tBarStart
+   end if
+
+   lock screen
+   if tGeometry["collapsed"] is not empty then
+      # A hidden side comes back once the bar has been pulled a little way.
+      if abs(tBarStart - item tAxis of the rect of me) < kPullOutDistance then
+         unlock screen
+         exit mouseMove
+      end if
+      __showCollapsedSide tGeometry["collapsed"]
+      put empty into tGeometry["collapsed"]
+      put -1 into tGeometry["position"]
+   end if
+   put __clamped(tBarStart - tGeometry["gap"] - tGeometry["lo"], tGeometry["available"]) into tPosition
+   if tPosition is not tGeometry["position"] then
+      __layout tGeometry["lo"], tGeometry["hi"], tPosition
+      put true into sDragMoved
+   end if
+   unlock screen
+end mouseMove
+
+on mouseUp
+   if __isLibrary() then
+      pass mouseUp
+   end if
+   __endDrag
+   pass mouseUp
+end mouseUp
+
+on mouseRelease
+   if __isLibrary() then
+      pass mouseRelease
+   end if
+   __endDrag
+   pass mouseRelease
+end mouseRelease
+
+on mouseDoubleUp pButton
+   if __isLibrary() or pButton is not 1 then
+      pass mouseDoubleUp
+   end if
+   if the splitCollapsible of me is "none" then
+      pass mouseDoubleUp
+   end if
+   set the splitCollapsed of me to not the splitCollapsed of me
+   dispatch "splitterMoved" to me with the splitPosition of me
+end mouseDoubleUp
+
+private command __endDrag
+   if sDragging is not true then
+      exit __endDrag
+   end if
+   put false into sDragging
+   if __mouseLoc() is not within the rect of me then
+      __unlockCursor
+   end if
+   if sDragMoved then
+      put false into sDragMoved
+      __rememberFraction
+      dispatch "splitterMoved" to me with the splitPosition of me
+   end if
+end __endDrag
+
+# The id of the image used as the cursor for a bar that moves along pAxis.
+# A cursor has to be an image, so the two are kept, hidden, in the stack
+# that holds this script, and are made the first time they are wanted.
+private function __cursorImage pAxis
+   local tStack, tName, tData, tWasDefault, tWasLocked, tID
+   put the long id of this me into tStack
+   if pAxis is 1 then
+      put "hxtSplitterCursorLeftRight" into tName
+      put kCursorLeftRight into tData
+   else
+      put "hxtSplitterCursorUpDown" into tName
+      put kCursorUpDown into tData
+   end if
+   if there is an image tName of tStack then
+      return the id of image tName of tStack
+   end if
+   
+   put the defaultStack into tWasDefault
+   put the lockMessages into tWasLocked
+   lock messages
+   try
+      set the defaultStack to tStack
+      create invisible image tName
+      set the text of image tName of tStack to base64Decode(tData)
+      set the hotSpot of image tName of tStack to kCursorSize div 2, kCursorSize div 2
+      put the id of image tName of tStack into tID
+   catch tID
+      put empty into tID
+   end try
+   set the defaultStack to tWasDefault
+   set the lockMessages to tWasLocked
+   return tID
+end __cursorImage
+
+# Where the mouse is on the bar's own card. The mouseLoc is measured on the
+# default stack, which is another stack when the bar is in a palette.
+private function __mouseLoc
+   local tWas, tCard, tLoc
+   put the defaultStack into tWas
+   put __card() into tCard
+   set the defaultStack to word 5 to -1 of tCard
+   put the mouseLoc into tLoc
+   set the defaultStack to tWas
+   return tLoc
+end __mouseLoc
+
+private command __unlockCursor
+   if sCursorLocked is true then
+      unlock cursor
+      put false into sCursorLocked
+   end if
+end __unlockCursor
+
+################################################################################
+# Layout
+################################################################################
+
+# 1 when the bar is vertical and moves along x, 2 when it moves along y.
+private function __axis
+   if the splitOrientation of me is "vertical" then
+      return 1
+   end if
+   return 2
+end __axis
+
+# Measures the bar and its two controls. False when either control is not
+# set (or no longer exists), in which case there is nothing to lay out.
+#   lo, hi      the outer edges, along the axis the bar moves on
+#   thickness   of the bar
+#   available   the room the two controls share
+#   position    the size of the first control (the one it goes back to,
+#               while a side is hidden)
+private function __geometry @rGeometry
+   local tFirst, tSecond, tAxis, tRect
+   put __pane("first") into tFirst
+   put __pane("second") into tSecond
+   if tFirst is empty or tSecond is empty then
+      return false
+   end if
+   put __axis() into tAxis
+   put the rect of me into tRect
+   put item tAxis of __paneRect(tFirst) into rGeometry["lo"]
+   put item (tAxis + 2) of __paneRect(tSecond) into rGeometry["hi"]
+   put item (tAxis + 2) of tRect - item tAxis of tRect into rGeometry["thickness"]
+   put the splitGap of me into rGeometry["gap"]
+   put rGeometry["hi"] - rGeometry["lo"] - rGeometry["thickness"] \
+         - 2 * rGeometry["gap"] into rGeometry["available"]
+   put __stored("collapsed") into rGeometry["collapsed"]
+   if rGeometry["collapsed"] is empty then
+      put item tAxis of tRect - rGeometry["gap"] - rGeometry["lo"] into rGeometry["position"]
+   else
+      put __stored("position", rGeometry["available"] div 2) into rGeometry["position"]
+   end if
+   return true
+end __geometry
+
+private function __clamped pPosition, pAvailable
+   put min(pPosition, pAvailable - the splitMinSecond of me) into pPosition
+   put max(pPosition, the splitMinFirst of me) into pPosition
+   # When there is not room for both minimums the first control has its own.
+   put max(0, min(pPosition, pAvailable)) into pPosition
+   return round(pPosition)
+end __clamped
+
+# Puts the first control, the bar and the second control between pLo and
+# pHi, with the first control pPosition pixels long. The other two edges of
+# each are only changed when pCrossLo and pCrossHi are given.
+private command __layout pLo, pHi, pPosition, pCrossLo, pCrossHi
+   local tAxis, tRect, tThickness, tGap, tAvailable
+   local tFirstEnd, tBarStart, tSecondStart
+   put __axis() into tAxis
+   put the rect of me into tRect
+   put item (tAxis + 2) of tRect - item tAxis of tRect into tThickness
+   put the splitGap of me into tGap
+   put pHi - pLo - tThickness - 2 * tGap into tAvailable
+   put __clamped(pPosition, tAvailable) into pPosition
+   __store "position", pPosition
+
+   # A hidden control keeps a rectangle, so that the outer edges can still
+   # be read from it.
+   switch __stored("collapsed")
+      case "first"
+         put pLo into tBarStart
+         put pLo + max(1, pPosition) into tFirstEnd
+         put tBarStart + tThickness + tGap into tSecondStart
+         break
+      case "second"
+         put pHi - tThickness into tBarStart
+         put tBarStart - tGap into tFirstEnd
+         put pHi - max(1, tAvailable - pPosition) into tSecondStart
+         break
+      default
+         put pLo + pPosition into tFirstEnd
+         put tFirstEnd + tGap into tBarStart
+         put tBarStart + tThickness + tGap into tSecondStart
+   end switch
+
+   lock screen
+   __setSpan __pane("first"), false, tAxis, pLo, tFirstEnd, pCrossLo, pCrossHi
+   __setSpan the long id of me, true, tAxis, tBarStart, tBarStart + tThickness, pCrossLo, pCrossHi
+   __setSpan __pane("second"), false, tAxis, tSecondStart, pHi, pCrossLo, pCrossHi
+   unlock screen
+   dispatch "splitterResized" to me with the splitPosition of me
+end __layout
+
+private command __setSpan pControl, pIsBar, pAxis, pStart, pEnd, pCrossLo, pCrossHi
+   local tOld, tRect
+   if pIsBar then
+      put the rect of pControl into tOld
+   else
+      put __paneRect(pControl) into tOld
+   end if
+   put tOld into tRect
+   put pStart into item pAxis of tRect
+   put max(pStart, pEnd) into item (pAxis + 2) of tRect
+   if pCrossLo is not empty then
+      put pCrossLo into item (3 - pAxis) of tRect
+      put pCrossHi into item (5 - pAxis) of tRect
+   end if
+   if tRect is tOld then
+      exit __setSpan
+   end if
+   if pIsBar then
+      set the rect of pControl to tRect
+   else
+      __setPaneRect pControl, tRect
+   end if
+end __setSpan
+
+private function __union pRect, pOther
+   return min(item 1 of pRect, item 1 of pOther), min(item 2 of pRect, item 2 of pOther), \
+         max(item 3 of pRect, item 3 of pOther), max(item 4 of pRect, item 4 of pOther)
+end __union
+
+# Lays everything out again where it is: used when a limit has changed.
+private command __refresh
+   local tGeometry
+   if __geometry(tGeometry) then
+      __layout tGeometry["lo"], tGeometry["hi"], tGeometry["position"]
+   end if
+end __refresh
+
+private command __rememberFraction
+   local tGeometry
+   if __geometry(tGeometry) and tGeometry["available"] > 0 then
+      __store "fraction", tGeometry["position"] / tGeometry["available"]
+   end if
+end __rememberFraction
+
+private command __showCollapsedSide pSide
+   __store "collapsed", empty
+   if the visible of me then
+      __setPaneVisible __pane(pSide), true
+   end if
+end __showCollapsedSide
+
+################################################################################
+# The two controls
+################################################################################
+
+private command __setPane pWhich, pControl
+   local tID, tError
+   if pControl is not empty then
+      # The error is raised after the try: one thrown inside its catch
+      # is lost.
+      try
+         put the id of pControl into tID
+      catch tError
+         put empty into tID
+      end try
+      if tID is not an integer then
+         __fail "there is no such control:" && pControl
+      end if
+      if tID is the id of me then
+         __fail "a bar cannot be one of its own controls"
+      end if
+   end if
+   __store pWhich, tID
+   __refresh
+end __setPane
+
+# The long id of the first or second control, or empty. Only its id is
+# kept, so the control can be renamed or moved into a group.
+private function __pane pWhich
+   local tID, tCard
+   put __stored(pWhich) into tID
+   if tID is empty then
+      return empty
+   end if
+   put __card() into tCard
+   if tCard is empty then
+      return empty
+   end if
+   if there is a control id tID of tCard then
+      return the long id of control id tID of tCard
+   end if
+   return empty
+end __pane
+
+# The long id of the card the bar is on.
+private function __card
+   local tCard, tOffset
+   put the long id of me into tCard
+   put offset(" of card id ", tCard) into tOffset
+   if tOffset is 0 then
+      return empty
+   end if
+   delete char 1 to tOffset + 3 of tCard
+   return tCard
+end __card
+
+# A control that is itself a bar stands for the whole of what it splits.
+private function __paneRect pControl
+   if the splitIsSplitter of pControl is true then
+      return the splitRect of pControl
+   end if
+   return the rect of pControl
+end __paneRect
+
+private command __setPaneRect pControl, pRect
+   if the splitIsSplitter of pControl is true then
+      set the splitRect of pControl to pRect
+   else
+      set the rect of pControl to pRect
+   end if
+end __setPaneRect
+
+private command __setPaneVisible pControl, pVisible
+   if pControl is empty then
+      exit __setPaneVisible
+   end if
+   if the splitIsSplitter of pControl is true then
+      set the splitVisible of pControl to pVisible
+   else
+      set the visible of pControl to pVisible
+   end if
+end __setPaneVisible
+
+################################################################################
+# Storage
+################################################################################
+
+# What the bar remembers is kept in its custom property set "hxtSplitter",
+# so it is saved with the stack and does not meet the handlers above.
+private function __stored pKey, pDefault
+   local tValue
+   put the hxtSplitter[pKey] of me into tValue
+   if tValue is empty then
+      return pDefault
+   end if
+   return tValue
+end __stored
+
+private command __store pKey, pValue
+   set the hxtSplitter[pKey] of me to pValue
+end __store
+
+private command __storeSize pKey, pValue, pName
+   if pValue is not a number or pValue < 0 then
+      __fail "the" && pName && "is a number of pixels"
+   end if
+   __store pKey, round(pValue)
+end __storeSize
+
+private command __fail pMessage
+   throw "hxtSplitter:" && pMessage
+end __fail
+
+# True when this script is running as a library or a front or back script
+# instead of as the behaviour of a bar: it then leaves every message alone.
+private function __isLibrary
+   return word 1 of the name of me is "stack"
+end __isLibrary

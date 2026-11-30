@@ -1,0 +1,82 @@
+script "hxtSplitterDemo"
+/*
+A three-pane window built from two hxtSplitter bars: a sidebar on the left,
+and to its right one field above another.
+
+Open this stack and choose the browse tool. Drag either bar, double-click
+the vertical one to hide and show the sidebar, and resize the window.
+Nothing is saved: the controls are made each time the stack opens.
+*/
+
+on preOpenStack
+   if the number of controls of card 1 of me is 0 then
+      buildDemo
+   end if
+   set the loc of me to the screenLoc
+end preOpenStack
+
+command buildDemo
+   local tFolder, tLibrary
+   set the itemDelimiter to slash
+   put item 1 to -2 of the effective filename of me into tFolder
+   set the itemDelimiter to comma
+   put the long id of stack (tFolder & "/hxtsplitter.hyperxtalkscript") into tLibrary
+
+   set the title of me to "hxtSplitter demo"
+   set the width of me to 900
+   set the height of me to 560
+   set the minWidth of me to 320
+   set the minHeight of me to 240
+   set the defaultStack to the short name of me
+
+   lock screen
+   create field "Sidebar"
+   put "Sidebar" & return & return & "Double-click the bar to hide me." into field "Sidebar"
+   create field "Top"
+   put "Top" & return & return & "Drag either bar, or resize the window." into field "Top"
+   create field "Bottom"
+   put "Bottom: the bars report here when you let go." into field "Bottom"
+
+   repeat for each item tName in "Bar,InnerBar"
+      create graphic tName
+      set the style of graphic tName to "rectangle"
+      set the opaque of graphic tName to true
+      set the lineSize of graphic tName to 0
+      set the backgroundColor of graphic tName to "150,150,150"
+      set the behavior of graphic tName to tLibrary
+   end repeat
+
+   # The inner bar lies flat and splits Top from Bottom.
+   set the rect of graphic "InnerBar" to 0,0,100,6
+   set the splitOrientation of graphic "InnerBar" to "horizontal"
+   set the splitFirst of graphic "InnerBar" to the long id of field "Top"
+   set the splitSecond of graphic "InnerBar" to the long id of field "Bottom"
+   set the splitKeep of graphic "InnerBar" to "fraction"
+
+   # The outer bar stands upright. Its second control is the inner bar,
+   # which stands for everything the inner bar splits.
+   set the rect of graphic "Bar" to 0,0,6,100
+   set the splitOrientation of graphic "Bar" to "vertical"
+   set the splitFirst of graphic "Bar" to the long id of field "Sidebar"
+   set the splitSecond of graphic "Bar" to the long id of graphic "InnerBar"
+   set the splitMinFirst of graphic "Bar" to 120
+   set the splitMinSecond of graphic "Bar" to 160
+   set the splitCollapsible of graphic "Bar" to "first"
+
+   set the splitRect of graphic "Bar" to the rect of this card of me
+   set the splitPosition of graphic "Bar" to 220
+   set the splitPosition of graphic "InnerBar" to 0.6
+   unlock screen
+end buildDemo
+
+on resizeStack pWidth, pHeight
+   if there is a graphic "Bar" of me then
+      set the splitRect of graphic "Bar" of me to 0, 0, pWidth, pHeight
+   end if
+   pass resizeStack
+end resizeStack
+
+on splitterMoved pPosition
+   put return & the short name of the target && "moved to" && pPosition after field "Bottom" of me
+   set the vScroll of field "Bottom" of me to 100000
+end splitterMoved

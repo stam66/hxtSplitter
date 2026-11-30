@@ -1,0 +1,159 @@
+<?lc
+-- Run with the server engine:  server-community tests/run-tests.lc
+local sFails, sCount
+
+command check pName, pGot, pWant
+   add 1 to sCount
+   if pGot is not pWant then
+      add 1 to sFails
+      put "FAIL" && pName & ": got [" & pGot & "] wanted [" & pWant & "]" & return
+   end if
+end check
+
+function rects
+   return the rect of fld "A" && "|" && the rect of grc "Bar" && "|" && the rect of fld "B"
+end rects
+
+local tLib, tErr
+set the itemDelimiter to slash
+put item 1 to -3 of the filename of me & "/hxtsplitter.hyperxtalkscript" into tLib
+set the itemDelimiter to comma
+put the long id of stack tLib into tLib
+if the revAvailableHandlers of tLib is empty then
+   put "COMPILE ERROR in library" & return
+   quit 1
+end if
+
+create invisible stack "T"
+set the rect of stack "T" to 100,100,700,500
+set the defaultStack to "T"
+create field "A"
+create graphic "Bar"
+create field "B"
+set the rect of fld "A" to 0,0,200,400
+set the rect of grc "Bar" to 200,0,206,400
+set the rect of fld "B" to 206,0,600,400
+set the behavior of grc "Bar" to tLib
+check "isSplitter", the splitIsSplitter of grc "Bar", true
+check "orientation default", the splitOrientation of grc "Bar", "vertical"
+check "position unset", the splitPosition of grc "Bar", empty
+set the splitFirst of grc "Bar" to the long id of fld "A"
+set the splitSecond of grc "Bar" to the long id of fld "B"
+check "first", the splitFirst of grc "Bar", the long id of fld "A"
+check "position", the splitPosition of grc "Bar", 200
+check "rect", the splitRect of grc "Bar", "0,0,600,400"
+set the splitPosition of grc "Bar" to 300
+check "moved", rects(), "0,0,300,400 | 300,0,306,400 | 306,0,600,400"
+set the splitPosition of grc "Bar" to 0.5
+check "fraction", rects(), "0,0,297,400 | 297,0,303,400 | 303,0,600,400"
+set the splitPosition of grc "Bar" to 5
+check "min first", the splitPosition of grc "Bar", 40
+set the splitPosition of grc "Bar" to 5000
+check "min second", rects(), "0,0,554,400 | 554,0,560,400 | 560,0,600,400"
+set the splitMinSecond of grc "Bar" to 100
+check "min second raised", the splitPosition of grc "Bar", 494
+set the splitGap of grc "Bar" to 2
+check "gap", rects(), "0,0,490,400 | 492,0,498,400 | 500,0,600,400"
+set the splitGap of grc "Bar" to 0
+set the splitPosition of grc "Bar" to 200
+
+-- resizing
+set the splitRect of grc "Bar" to "0,0,800,500"
+check "keep first", rects(), "0,0,200,500 | 200,0,206,500 | 206,0,800,500"
+set the splitKeep of grc "Bar" to "second"
+set the splitRect of grc "Bar" to "10,10,610,410"
+check "keep second", rects(), "10,10,50,410 | 50,10,56,410 | 56,10,610,410"
+set the splitMinFirst of grc "Bar" to 40
+set the splitRect of grc "Bar" to "0,0,600,400"
+set the splitPosition of grc "Bar" to 0.25
+set the splitKeep of grc "Bar" to "fraction"
+set the splitRect of grc "Bar" to "0,0,1194,400"
+check "keep fraction", the splitPosition of grc "Bar", 297
+set the splitRect of grc "Bar" to "0,0,600,400"
+check "keep fraction back", round(the splitFraction of grc "Bar", 2), 0.25
+set the splitKeep of grc "Bar" to "first"
+
+-- dragging
+local tMouse
+put item 1 of the mouseLoc into tMouse
+set the splitPosition of grc "Bar" to 200
+send "mouseDown 1" to grc "Bar"
+send "mouseMove" && (tMouse + 50) & ",10" to grc "Bar"
+check "drag", rects(), "0,0,250,400 | 250,0,256,400 | 256,0,600,400"
+send "mouseMove" && (tMouse - 500) & ",10" to grc "Bar"
+check "drag clamps", the splitPosition of grc "Bar", 40
+send "mouseUp 1" to grc "Bar"
+send "mouseMove" && (tMouse + 90) & ",10" to grc "Bar"
+check "no drag after mouseUp", the splitPosition of grc "Bar", 40
+
+-- collapsing
+set the splitPosition of grc "Bar" to 200
+try
+   set the splitCollapsed of grc "Bar" to true
+   put "no error" into tErr
+catch tErr
+end try
+check "collapse needs side", tErr begins with "hxtSplitter:", true
+set the splitCollapsible of grc "Bar" to "first"
+set the splitCollapsed of grc "Bar" to true
+check "collapsed", the visible of fld "A" && the rect of grc "Bar" && "|" && the rect of fld "B", "false 0,0,6,400 | 6,0,600,400"
+check "collapsed position", the splitPosition of grc "Bar", 0
+set the splitRect of grc "Bar" to "0,0,700,400"
+check "collapsed resize", the rect of grc "Bar" && "|" && the rect of fld "B", "0,0,6,400 | 6,0,700,400"
+send "mouseDoubleUp 1" to grc "Bar"
+check "restored", the visible of fld "A" && rects(), "true 0,0,200,400 | 200,0,206,400 | 206,0,700,400"
+set the splitCollapsible of grc "Bar" to "second"
+set the splitCollapsed of grc "Bar" to true
+check "collapsed second", the visible of fld "B" && the rect of fld "A" && "|" && the rect of grc "Bar", "false 0,0,694,400 | 694,0,700,400"
+put item 1 of the mouseLoc into tMouse
+send "mouseDown 1" to grc "Bar"
+send "mouseMove" && (tMouse - 2) & ",10" to grc "Bar"
+check "small pull ignored", the splitCollapsed of grc "Bar", true
+send "mouseMove" && (tMouse - 94) & ",10" to grc "Bar"
+check "pulled out", the visible of fld "B" && rects(), "true 0,0,594,400 | 594,0,600,400 | 600,0,700,400"
+send "mouseUp 1" to grc "Bar"
+
+-- nesting: B becomes an inner horizontal split of C over D
+set the splitRect of grc "Bar" to "0,0,600,400"
+set the splitPosition of grc "Bar" to 200
+create field "C"
+create field "D"
+create graphic "Inner"
+set the rect of fld "C" to 206,0,600,150
+set the rect of grc "Inner" to 206,150,600,155
+set the rect of fld "D" to 206,155,600,400
+set the behavior of grc "Inner" to tLib
+check "inner orientation", the splitOrientation of grc "Inner", "horizontal"
+set the splitFirst of grc "Inner" to the long id of fld "C"
+set the splitSecond of grc "Inner" to the long id of fld "D"
+delete fld "B"
+check "pane gone", the splitPosition of grc "Bar", empty
+set the splitSecond of grc "Bar" to the long id of grc "Inner"
+check "nested rect", the splitRect of grc "Bar", "0,0,600,400"
+set the splitPosition of grc "Bar" to 300
+check "nested move", the rect of fld "C" && "|" && the rect of grc "Inner" && "|" && the rect of fld "D", "306,0,600,150 | 306,150,600,155 | 306,155,600,400"
+set the splitRect of grc "Bar" to "0,0,800,600"
+check "nested resize", the rect of fld "C" && "|" && the rect of grc "Inner" && "|" && the rect of fld "D", "306,0,800,150 | 306,150,800,155 | 306,155,800,600"
+set the splitCollapsible of grc "Bar" to "second"
+set the splitCollapsed of grc "Bar" to true
+check "nested hidden", the visible of fld "C" & the visible of grc "Inner" & the visible of fld "D", "falsefalsefalse"
+set the splitCollapsed of grc "Bar" to false
+check "nested shown", the visible of fld "C" & the visible of grc "Inner" & the visible of fld "D", "truetruetrue"
+
+-- grouped panes and bad values
+group fld "C" and fld "D"
+check "grouped pane found", the splitFirst of grc "Inner" is not empty, true
+try
+   set the splitOrientation of grc "Bar" to "diagonal"
+   put "no error" into tErr
+catch tErr
+end try
+check "bad orientation", tErr begins with "hxtSplitter:", true
+try
+   set the splitFirst of grc "Bar" to "button 99"
+   put "no error" into tErr
+catch tErr
+end try
+check "bad control", tErr begins with "hxtSplitter:", true
+
+put sCount && "checks," && (sFails + 0) && "failed" & return
