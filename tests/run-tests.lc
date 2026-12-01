@@ -197,15 +197,15 @@ set the splitSecond of grc "Bar" to the long id of fld "B"
 set the splitShrink of grc "Bar" to "displace"
 check "displace keeps layout", rects(), "0,0,200,400 | 200,0,206,400 | 206,0,600,400"
 set the splitPosition of grc "Bar" to 100
-check "first displaced, second grown", rects(), "-100,0,100,400 | 100,0,106,400 | 106,0,600,400"
+check "first resized, second grown", rects(), "0,0,100,400 | 100,0,106,400 | 106,0,600,400"
 check "position while displaced", the splitPosition of grc "Bar", 100
 check "rect while displaced", the splitRect of grc "Bar", "0,0,600,400"
 set the splitPosition of grc "Bar" to 300
 check "first grown, second displaced", rects(), "0,0,300,400 | 300,0,306,400 | 306,0,800,400"
 set the splitPosition of grc "Bar" to 250
-check "first displaced again", rects(), "-50,0,250,400 | 250,0,256,400 | 256,0,750,400"
+check "first resized, second still displaced", rects(), "0,0,250,400 | 250,0,256,400 | 256,0,750,400"
 set the splitRect of grc "Bar" to "0,0,700,300"
-check "displaced resize", rects(), "-50,0,250,300 | 250,0,256,300 | 256,0,750,300"
+check "displaced resize", rects(), "0,0,250,300 | 250,0,256,300 | 256,0,750,300"
 set the splitShrink of grc "Bar" to "resize"
 check "back to resizing", rects(), "0,0,250,300 | 250,0,256,300 | 256,0,700,300"
 set the splitGapFirst of grc "Bar" to 10

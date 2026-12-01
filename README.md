@@ -51,7 +51,7 @@ not `start using` it.
 | `splitGapFirst`, `splitGapSecond` | The same for one side alone. `splitGap` reads as `first,second` when they differ |
 | `splitRect` | The rectangle the two controls and the bar fill. Setting it lays all three out |
 | `splitKeep` | What stays the same when the `splitRect` changes: `first` (default), `second` or `fraction` |
-| `splitShrink` | What happens to a control when the bar moves towards it: `resize` (default) makes it smaller; `displace` keeps its size and pushes it along, past the edge of the `splitRect` |
+| `splitShrink` | What happens to the second control when the bar moves towards it: `resize` (default) makes it smaller; `displace` keeps its size and pushes it along, past the edge of the `splitRect`. The first control is always resized; its outer edge never moves |
 | `splitCollapsible` | `first`, `second` or `none` (default): the side a double-click hides and shows |
 | `splitCollapsed` | `true` while that side is hidden |
 | `splitCursor` | Cursor shown over the bar (empty for the bar's own resize cursor) |
