@@ -226,4 +226,40 @@ catch tErr
 end try
 check "same control twice", tErr begins with "hxtSplitter:", true
 
+-- A bar inside a group that is one side of another bar: left and right
+-- fields with a vertical bar, grouped, above a field that spans both.
+create invisible stack "G"
+set the rect of stack "G" to 100,100,700,500
+set the defaultStack to "G"
+create field "L"
+create field "R"
+create graphic "V"
+create field "Bottom"
+create graphic "H"
+set the rect of fld "L" to 0,0,200,300
+set the rect of grc "V" to 200,0,206,300
+set the rect of fld "R" to 206,0,600,300
+set the rect of grc "H" to 0,300,600,306
+set the rect of fld "Bottom" to 0,306,600,400
+set the behavior of grc "V" to tLib
+set the behavior of grc "H" to tLib
+group fld "L" and grc "V" and fld "R"
+set the name of last group to "Top"
+set the margins of grp "Top" to 0
+set the splitFirst of grc "V" to the long id of fld "L"
+set the splitSecond of grc "V" to the long id of fld "R"
+set the splitFirst of grc "H" to the long id of grp "Top"
+set the splitSecond of grc "H" to the long id of fld "Bottom"
+check "grouped start", the rect of grp "Top" && "|" && the rect of fld "L" && "|" && the rect of grc "V" && "|" && the rect of fld "R" && "|" && the rect of fld "Bottom", \
+      "0,0,600,300 | 0,0,200,300 | 200,0,206,300 | 206,0,600,300 | 0,306,600,400"
+set the splitPosition of grc "H" to 200
+check "inner bar follows shorter group", the rect of grp "Top" && "|" && the rect of fld "L" && "|" && the rect of grc "V" && "|" && the rect of fld "R" && "|" && the rect of fld "Bottom", \
+      "0,0,600,200 | 0,0,200,200 | 200,0,206,200 | 206,0,600,200 | 0,206,600,400"
+set the splitPosition of grc "V" to 300
+check "inner bar still drags", the rect of fld "L" && "|" && the rect of grc "V" && "|" && the rect of fld "R", \
+      "0,0,300,200 | 300,0,306,200 | 306,0,600,200"
+set the splitRect of grc "H" to "0,0,800,500"
+check "inner bar follows wider group", the rect of grp "Top" && "|" && the rect of fld "L" && "|" && the rect of grc "V" && "|" && the rect of fld "R" && "|" && the rect of fld "Bottom", \
+      "0,0,800,200 | 0,0,300,200 | 300,0,306,200 | 306,0,800,200 | 0,206,800,500"
+
 put sCount && "checks," && (sFails + 0) && "failed" & return
