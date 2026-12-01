@@ -48,8 +48,10 @@ not `start using` it.
 | `splitFraction` | The same as a fraction of the room there is (read only) |
 | `splitMinFirst`, `splitMinSecond` | Smallest size of each control (default 40) |
 | `splitGap` | Space between the bar and each control (default 0) |
+| `splitGapFirst`, `splitGapSecond` | The same for one side alone. `splitGap` reads as `first,second` when they differ |
 | `splitRect` | The rectangle the two controls and the bar fill. Setting it lays all three out |
 | `splitKeep` | What stays the same when the `splitRect` changes: `first` (default), `second` or `fraction` |
+| `splitShrink` | What happens to a control when the bar moves towards it: `resize` (default) makes it smaller; `displace` keeps its size and pushes it along, past the edge of the `splitRect` |
 | `splitCollapsible` | `first`, `second` or `none` (default): the side a double-click hides and shows |
 | `splitCollapsed` | `true` while that side is hidden |
 | `splitCursor` | Cursor shown over the bar (empty for the bar's own resize cursor) |
@@ -81,8 +83,11 @@ set the splitSecond of graphic "Bar" to the long id of graphic "InnerBar"
   nothing while messages are locked.
 - The bar remembers its two controls by id. A control pasted into another
   stack gets a new id and has to be set again.
-- A group used as a pane is resized, but what is inside it is not laid
-  out. Do that in a `splitterResized` handler.
+- Each of the two controls is sent `resizeControl` after the bar has
+  resized it, as if the user had resized it.
+- A group used as a pane has its `lockLoc` set to true, so that it keeps
+  the size it is given. What is inside it is not moved: lay that out in
+  the group's own `resizeControl` handler, from `the rect of me`.
 - State is kept in the bar's custom property set `hxtSplitter` and is
   saved with the stack.
 

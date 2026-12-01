@@ -156,4 +156,74 @@ catch tErr
 end try
 check "bad control", tErr begins with "hxtSplitter:", true
 
+-- groups as panes: locked, resized and told about it
+create invisible stack "G"
+set the rect of stack "G" to 100,100,700,500
+set the defaultStack to "G"
+create button "b1"
+set the rect of btn "b1" to 20,20,120,60
+group btn "b1"
+set the name of it to "Left"
+create button "b2"
+set the rect of btn "b2" to 320,20,420,60
+group btn "b2"
+set the name of it to "Right"
+set the script of grp "Left" to "on resizeControl" & return & "set the cTold of me to the rect of me" & return & "end resizeControl"
+set the script of grp "Right" to "on resizeControl" & return & "set the rect of button 1 of me to the rect of me" & return & "end resizeControl"
+create graphic "GBar"
+set the rect of grc "GBar" to 297,0,303,400
+set the behavior of grc "GBar" to tLib
+set the splitFirst of grc "GBar" to the long id of grp "Left"
+set the splitSecond of grc "GBar" to the long id of grp "Right"
+check "groups locked", the lockLoc of grp "Left" && the lockLoc of grp "Right", "true true"
+set the splitRect of grc "GBar" to "0,0,600,400"
+set the splitPosition of grc "GBar" to 200
+check "groups resized", the rect of grp "Left" && "|" && the rect of grp "Right", "0,0,200,400 | 206,0,600,400"
+check "group told", the cTold of grp "Left", "0,0,200,400"
+check "group laid out its own", the rect of btn "b2", "206,0,600,400"
+-- displacing instead of shrinking
+create invisible stack "D"
+set the rect of stack "D" to 100,100,700,500
+set the defaultStack to "D"
+create field "A"
+create graphic "Bar"
+create field "B"
+set the rect of fld "A" to 0,0,200,400
+set the rect of grc "Bar" to 200,0,206,400
+set the rect of fld "B" to 206,0,600,400
+set the behavior of grc "Bar" to tLib
+set the splitFirst of grc "Bar" to the long id of fld "A"
+set the splitSecond of grc "Bar" to the long id of fld "B"
+set the splitShrink of grc "Bar" to "displace"
+check "displace keeps layout", rects(), "0,0,200,400 | 200,0,206,400 | 206,0,600,400"
+set the splitPosition of grc "Bar" to 100
+check "first displaced, second grown", rects(), "-100,0,100,400 | 100,0,106,400 | 106,0,600,400"
+check "position while displaced", the splitPosition of grc "Bar", 100
+check "rect while displaced", the splitRect of grc "Bar", "0,0,600,400"
+set the splitPosition of grc "Bar" to 300
+check "first grown, second displaced", rects(), "0,0,300,400 | 300,0,306,400 | 306,0,800,400"
+set the splitPosition of grc "Bar" to 250
+check "first displaced again", rects(), "-50,0,250,400 | 250,0,256,400 | 256,0,750,400"
+set the splitRect of grc "Bar" to "0,0,700,300"
+check "displaced resize", rects(), "-50,0,250,300 | 250,0,256,300 | 256,0,750,300"
+set the splitShrink of grc "Bar" to "resize"
+check "back to resizing", rects(), "0,0,250,300 | 250,0,256,300 | 256,0,700,300"
+set the splitGapFirst of grc "Bar" to 10
+check "gap first", rects(), "0,0,250,300 | 260,0,266,300 | 266,0,700,300"
+set the splitGapSecond of grc "Bar" to 4
+check "gap second", rects(), "0,0,250,300 | 260,0,266,300 | 270,0,700,300"
+check "gaps differ", the splitGap of grc "Bar", "10,4"
+set the splitPosition of grc "Bar" to 300
+check "gaps kept on move", rects(), "0,0,300,300 | 310,0,316,300 | 320,0,700,300"
+set the splitGap of grc "Bar" to 0
+check "gaps cleared", rects() & "/" & the splitGap of grc "Bar", "0,0,300,300 | 300,0,306,300 | 306,0,700,300/0"
+set the defaultStack to "T"
+
+try
+   set the splitFirst of grc "Inner" to the splitSecond of grc "Inner"
+   put "no error" into tErr
+catch tErr
+end try
+check "same control twice", tErr begins with "hxtSplitter:", true
+
 put sCount && "checks," && (sFails + 0) && "failed" & return
